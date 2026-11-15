@@ -26,6 +26,10 @@ class TimerViewModelTestCase: XCTestCase {
     var haptics: MockHapticsManager!
     var preferences: MockPreferences!
     var actions: [TimerActions] = []
+    /// Every value the view model wrote to `isIdleTimerDisabled`, in order.
+    var idleTimerCalls: [Bool] = []
+    /// What `isIdleTimerDisabled` would be now (it starts `false`).
+    var isIdleTimerDisabled: Bool { idleTimerCalls.last ?? false }
     private var cancellables: Set<AnyCancellable> = []
 
     let cycleID = UUID()
@@ -41,6 +45,7 @@ class TimerViewModelTestCase: XCTestCase {
         haptics = MockHapticsManager()
         preferences = MockPreferences()
         actions = []
+        idleTimerCalls = []
     }
 
     override func tearDown() async throws {
@@ -58,6 +63,7 @@ class TimerViewModelTestCase: XCTestCase {
                                    preferences: preferences,
                                    hapticsManager: haptics,
                                    schedulesTicks: false,
+                                   setIdleTimerDisabled: { [weak self] in self?.idleTimerCalls.append($0) },
                                    now: { [unowned self] in self.instant })
         model.timerActionSubject
             .dropFirst()

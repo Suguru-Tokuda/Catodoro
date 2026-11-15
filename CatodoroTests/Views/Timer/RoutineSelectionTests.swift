@@ -22,6 +22,14 @@ final class RoutineSelectionTests: XCTestCase {
             XCTAssertEqual(sheet.selectionView.tintColor, accent)
             XCTAssertEqual(sheet.confirmButton.configuration?.baseBackgroundColor, accent)
 
+            if selection != .sessions {
+                // Regression: the preset chip selected on first render must already use the accent,
+                // not the default system blue it had before `applyAccent` ran.
+                let initiallySelected = selectedButtons(in: sheet.view)
+                XCTAssertEqual(initiallySelected.count, 1, "\(selection) should open with one preset selected")
+                initiallySelected.forEach { XCTAssertEqual($0.configuration?.baseBackgroundColor, accent) }
+            }
+
             if let duration = editor as? DurationSelectionViewController {
                 duration.testHooks.selectShortcut(minutes: 5)
                 if selection == .focus {
@@ -45,6 +53,71 @@ final class RoutineSelectionTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func test_durationSheetsPaintInitiallySelectedPresetWithAccentBeforeAnyInteraction() {
+        let presenter = UIViewController()
+        let accent = ColorOptions.neonPink.color
+
+        // `.standard` opens on 25 min focus / 5 min break, which both match a preset chip.
+        for (selection, expectedMinutes) in [(RoutineSelection.focus, 25), (.catnap, 5)] {
+            let editor = presenter.routineSelectionTestHooks.makeRoutineSelectionEditor(selection, configuration: .standard,
+                                                              accent: accent) { _ in }
+                as! DurationSelectionViewController
+            editor.loadViewIfNeeded()
+
+            XCTAssertEqual(editor.selectedShortcut, expectedMinutes)
+            let selected = selectedButtons(in: editor.view)
+            XCTAssertEqual(selected.count, 1)
+            XCTAssertEqual(selected.first?.configuration?.baseBackgroundColor, accent,
+                           "\(selection) preset chip should use the injected accent on first render")
+            XCTAssertNotEqual(selected.first?.configuration?.baseBackgroundColor, UIView().tintColor,
+                              "\(selection) preset chip must not fall back to the default system tint")
+            XCTAssertEqual(selected.first?.configuration?.baseForegroundColor, CatTheme.onAccent)
+        }
+    }
+
+    func test_durationShortcutsRepaintWhenAccentChangesAfterConfigure() {
+        let view = DurationSelectionView(mode: .focus, shortcuts: [15, 25, 50])
+        view.configure(isValid: true, selectedShortcut: 25)
+
+        for accent in [ColorOptions.neonPink.color, UIColor.systemGreen] {
+            view.applyAccent(accent)
+
+            let buttons = shortcutButtons(in: view)
+            XCTAssertEqual(buttons.count, 3)
+
+            for button in buttons {
+                if button.isSelected {
+                    XCTAssertEqual(button.configuration?.baseBackgroundColor, accent)
+                    XCTAssertEqual(button.configuration?.baseForegroundColor, CatTheme.onAccent)
+                } else {
+                    XCTAssertNotEqual(button.configuration?.baseBackgroundColor, accent)
+                    XCTAssertEqual(button.configuration?.baseForegroundColor, CatTheme.text)
+                }
+            }
+        }
+
+        XCTAssertEqual(view.selectedShortcut, 25, "Repainting must not change which preset is selected")
+    }
+
+    func test_durationShortcutSelectionMovesAccentToNewPreset() {
+        let accent = ColorOptions.neonPink.color
+        let view = DurationSelectionView(mode: .catnap, shortcuts: [0, 5, 10])
+        view.applyAccent(accent)
+        view.configure(isValid: true, selectedShortcut: 5)
+        view.configure(isValid: true, selectedShortcut: 10)
+
+        let selected = selectedButtons(in: view)
+        XCTAssertEqual(selected.count, 1)
+        XCTAssertEqual(view.selectedShortcut, 10)
+        XCTAssertEqual(selected.first?.configuration?.baseBackgroundColor, accent)
+        XCTAssertTrue(shortcutButtons(in: view).filter { !$0.isSelected }
+            .allSatisfy { $0.configuration?.baseBackgroundColor != accent })
+
+        view.configure(isValid: true, selectedShortcut: nil)
+        XCTAssertTrue(selectedButtons(in: view).isEmpty)
+        XCTAssertNil(view.selectedShortcut)
     }
 
     func test_summaryIncludesOnlyBreaksBetweenSessionsAndKeepsSeconds() {
@@ -247,5 +320,20 @@ final class RoutineSelectionTests: XCTestCase {
         }
 
         XCTAssertNil(releasedPicker)
+    }
+
+    private func descendants(_ view: UIView) -> [UIView] {
+        view.subviews.flatMap { [$0] + descendants($0) }
+    }
+
+    private func selectedButtons(in view: UIView) -> [UIButton] {
+        descendants(view).compactMap { $0 as? UIButton }.filter(\.isSelected)
+    }
+
+    /// Preset chips live in the only stack made up entirely of buttons (close/confirm are not in a stack).
+    private func shortcutButtons(in view: UIView) -> [UIButton] {
+        descendants(view).compactMap { $0 as? UIStackView }
+            .first { !$0.arrangedSubviews.isEmpty && $0.arrangedSubviews.allSatisfy { $0 is UIButton } }?
+            .arrangedSubviews.compactMap { $0 as? UIButton } ?? []
     }
 }

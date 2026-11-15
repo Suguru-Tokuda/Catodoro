@@ -14,6 +14,7 @@ final class DurationSelectionView: RoutineSelectionView {
     var onShortcutSelection: ((Int) -> Void)?
 
     private var shortcutButtons: [(minutes: Int, button: UIButton)] = []
+    private var selectedShortcutMinutes: Int?
 
     private let picker = TimerPickerView()
 
@@ -65,18 +66,27 @@ final class DurationSelectionView: RoutineSelectionView {
         nil
     }
 
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        applyAccentColorOnSelectedShortcut()
+    }
+
     func renderDraft(_ draft: TimerModel) {
         picker.configure(hour: draft.hours, minute: draft.minutes, second: draft.seconds)
     }
 
-    func renderSelection(isValid valid: Bool, selectedShortcut: Int?) {
+    func configure(isValid valid: Bool, selectedShortcut: Int?) {
         confirmButton.isEnabled = valid
         explanationLabel.text = valid
             ? (mode == .focus ? AppStrings.Timer.aLittleTimeForDeepFocus : AppStrings.Timer.restYourPawsBetweenSessions)
             : AppStrings.Timer.invalidFocusDuration
+        selectedShortcutMinutes = selectedShortcut
+        applyAccentColorOnSelectedShortcut()
+    }
 
+    private func applyAccentColorOnSelectedShortcut() {
         for shortcut in shortcutButtons {
-            let selected = selectedShortcut == shortcut.minutes
+            let selected = selectedShortcutMinutes == shortcut.minutes
             shortcut.button.isSelected = selected
             shortcut.button.configuration?.baseBackgroundColor = selected
                 ? tintColor : CatTheme.color(0xF1E8DC, 0x39333D)
@@ -84,7 +94,6 @@ final class DurationSelectionView: RoutineSelectionView {
             shortcut.button.accessibilityTraits = selected ? [.button, .selected] : .button
         }
     }
-
 }
 
 #if DEBUG

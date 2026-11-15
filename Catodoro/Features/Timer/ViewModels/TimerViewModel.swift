@@ -76,6 +76,8 @@ final class TimerViewModel {
     private let now: () -> Date
     private let schedulesTicks: Bool
     private var isAppActive = true
+    private var keepsScreenAwake = false
+    private let setIdleTimerDisabled: (Bool) -> Void
     private var appStateSubscription: AnyCancellable?
 
     /// Last session received from the engine. Only used to render and to detect changes.
@@ -92,6 +94,7 @@ final class TimerViewModel {
         preferences: CatodoroPreferencesProtocol?,
         hapticsManager: HapticsManaging = HapticsManager(),
         schedulesTicks: Bool = true,
+        setIdleTimerDisabled: @escaping (Bool) -> Void = { UIApplication.shared.isIdleTimerDisabled = $0 },
         now: @escaping () -> Date = Date.init
     ) {
         self.countdown = countdown
@@ -100,6 +103,7 @@ final class TimerViewModel {
         self.hapticsManager = hapticsManager
         self.now = now
         self.schedulesTicks = schedulesTicks
+        self.setIdleTimerDisabled = setIdleTimerDisabled
         setupPlayerSound()
         observeSession()
         addSubscriptions()
@@ -107,6 +111,12 @@ final class TimerViewModel {
 
     deinit {
         removeSubscriptions()
+
+        // Only undo what this view model turned on, so a newer timer screen's setting isn't overwritten.
+        if keepsScreenAwake {
+            let setIdleTimerDisabled = setIdleTimerDisabled
+            Task { @MainActor in setIdleTimerDisabled(false) }
+        }
     }
 
     private func addSubscriptions() {
@@ -115,7 +125,9 @@ final class TimerViewModel {
             NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification).map { _ in false }
         )
         .sink { [weak self] isActive in
-            self?.isAppActive = isActive
+            guard let self else { return }
+            isAppActive = isActive
+            updateIdleTimer()
         }
     }
 
@@ -229,6 +241,7 @@ final class TimerViewModel {
             ticker = nil
             stopSound()
             stopHaptics()
+            updateIdleTimer()
 
             if old != nil {
                 timerActionSubject.send(.stop)
@@ -238,6 +251,7 @@ final class TimerViewModel {
 
         updateTicker(for: new.state)
         publish()
+        updateIdleTimer()
 
         let isNewCycle = old?.id != new.id
         let stepChanged = !isNewCycle && old?.index != new.index
@@ -365,6 +379,13 @@ final class TimerViewModel {
                 self?.audioError = error
             }
         }
+    }
+
+    private func updateIdleTimer() {
+        let shouldKeepAwake = session != nil && isAppActive && timerStatus == .playing
+        guard shouldKeepAwake != keepsScreenAwake else { return }
+        keepsScreenAwake = shouldKeepAwake
+        setIdleTimerDisabled(shouldKeepAwake)
     }
 }
 

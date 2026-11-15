@@ -5,6 +5,7 @@
 //  Created by Suguru Tokuda on 11/12/26.
 //
 
+import AppIntents
 import AlarmKit
 import CatodoroShared
 import XCTest

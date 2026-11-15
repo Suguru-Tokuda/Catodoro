@@ -75,7 +75,7 @@ final class DurationSelectionViewController: RoutineSelectionViewController {
     }
 
     private func updateConfirmation() {
-        durationView.renderSelection(isValid: viewModel.isValidSelection,
+        durationView.configure(isValid: viewModel.isValidSelection,
                                      selectedShortcut: viewModel.selectedShortcut)
     }
 
