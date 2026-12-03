@@ -141,6 +141,7 @@ final class TimerView: BaseView {
         button.titleLabel?.font = CatTheme.font(.body, weight: .semibold)
         button.isHidden = true
         button.accessibilityIdentifier = AccessibilityID.skipBreak
+        button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }()
 
@@ -182,8 +183,14 @@ final class TimerView: BaseView {
         addAutolayoutSubview(scrollView)
         scrollView.addAutolayoutSubview(stackView)
         stackView.addArrangedSubviews([
-            timerNameLabel, sessionLabel, ringContainer, pawsStack, messageLabel,
-            primaryButton, skipBreakButton, secondaryButton
+            timerNameLabel,
+            sessionLabel,
+            ringContainer,
+            pawsStack,
+            messageLabel,
+            primaryButton,
+            skipBreakButton,
+            secondaryButton
         ])
         stackView.setCustomSpacing(Spacing.space4, after: timerNameLabel)
         stackView.setCustomSpacing(Spacing.space28, after: messageLabel)
@@ -303,8 +310,10 @@ final class TimerView: BaseView {
         NSLayoutConstraint.activate([
             primaryButton.widthAnchor.constraint(equalTo: stackView.widthAnchor),
             secondaryButton.widthAnchor.constraint(equalTo: stackView.widthAnchor),
+            skipBreakButton.widthAnchor.constraint(equalTo: stackView.widthAnchor),
             primaryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: Spacing.space56),
-            secondaryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: Spacing.space52)
+            secondaryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: Spacing.space52),
+            skipBreakButton.heightAnchor.constraint(greaterThanOrEqualToConstant: Spacing.space52),
         ])
     }
 
