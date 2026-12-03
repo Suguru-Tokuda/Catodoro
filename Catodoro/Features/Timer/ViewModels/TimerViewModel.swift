@@ -268,6 +268,7 @@ final class TimerViewModel {
             timerActionSubject.send(.finish)
             phaseFeedback(playSound: true)
         } else if case .paused = new.state, old?.state != new.state {
+            stopSound()
             timerActionSubject.send(.pause)
             stopHaptics()
         } else if case .running = new.state, case .paused = old?.state {

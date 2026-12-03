@@ -167,6 +167,26 @@ final class TimerViewModelTests: TimerViewModelTestCase {
 
     // MARK: - Sound
 
+    func test_pausingBreakStopsPlayingCueAndResumingDoesNotReplayIt() async {
+        let model = makeViewModel()
+        let first = await start(model)
+        let rest = first.moved(to: 1, state: .running(endDate: instant + 5))
+        await deliver(rest, to: model)
+        XCTAssertTrue(audio.isPlaying, "The break cue should be playing before pausing")
+        audio.clearRecordedCalls()
+
+        await deliver(rest.with(state: .paused(remaining: 4)), to: model)
+
+        XCTAssertFalse(audio.isPlaying, "Pausing should dismiss the active cue")
+        XCTAssertEqual(audio.commands, ["stop"])
+
+        await deliver(rest.with(state: .running(endDate: instant + 4)), to: model)
+
+        XCTAssertFalse(audio.isPlaying, "Resuming should leave the dismissed cue silent")
+        XCTAssertEqual(audio.commands, ["stop"])
+        XCTAssertEqual(model.timerStatus, .playing)
+    }
+
     func test_foreground_expectSoundWhenBreakStartsAndOnCompletionOnly() async {
         let model = makeViewModel()
         let first = await start(model)

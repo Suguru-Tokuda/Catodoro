@@ -10,6 +10,33 @@ import XCTest
 @testable import Catodoro
 
 final class TimerViewTests: XCTestCase {
+    func test_skipBreakButtonAcceptsTouchesAcrossFullWidthAndHeight() {
+        for width: CGFloat in [320, 430] {
+            let view = TimerView(frame: CGRect(x: 0, y: 0, width: width, height: 1200))
+            view.configure(state(isBreak: true))
+            view.layoutIfNeeded()
+
+            let button = view.testHooks.skipBreakButton
+            XCTAssertFalse(button.isHidden)
+            XCTAssertEqual(button.bounds.width, view.testHooks.primaryButton.bounds.width, accuracy: 0.5)
+            XCTAssertGreaterThanOrEqual(button.bounds.height, 52)
+
+            // Probe the padded corners, well outside the centered title.
+            for x in [CGFloat(1), button.bounds.maxX - 1] {
+                for y in [CGFloat(1), button.bounds.maxY - 1] {
+                    let point = button.convert(CGPoint(x: x, y: y), to: view)
+                    XCTAssertTrue(view.hitTest(point, with: nil) === button,
+                                  "Skip break should receive touches throughout its bounds")
+                }
+            }
+
+            var skipCount = 0
+            view.onSkipBreakTap = { skipCount += 1 }
+            button.sendActions(for: .touchUpInside)
+            XCTAssertEqual(skipCount, 1)
+        }
+    }
+
     private func state(isBreak: Bool = false, status: TimerStatus = .playing) -> TimerPresentationState {
         .init(isBreak: isBreak, status: status, sessionIndex: 2, sessionCount: 4,
               remainingDuration: status == .finished ? 0 : 150, phaseDuration: 300)
