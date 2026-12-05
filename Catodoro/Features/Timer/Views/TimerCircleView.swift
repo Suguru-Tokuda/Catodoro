@@ -17,7 +17,9 @@ final class TimerCircleView: BaseView {
 
     private let shapeLayer = CAShapeLayer()
     private let trackLayer = CAShapeLayer()
-    let lineWidth: CGFloat = 16
+    private let lineWidth: CGFloat = 16
+    private let outerInset: CGFloat = 10
+    var innerEdgeInset: CGFloat { outerInset + lineWidth }
     private let strokeColor: UIColor
 
     init(frame: CGRect = .zero, strokeColor: UIColor = ColorOptions.neonBlue.color) {
@@ -49,7 +51,8 @@ final class TimerCircleView: BaseView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let radius = max(0, min(bounds.width, bounds.height) / 2 - 10 - lineWidth / 2)
+
+        let radius = max(0, min(bounds.width, bounds.height) / 2 - outerInset - lineWidth / 2)
         let path = UIBezierPath(arcCenter: CGPoint(x: bounds.midX, y: bounds.midY), radius: radius,
                                 startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true)
         CATransaction.begin()
