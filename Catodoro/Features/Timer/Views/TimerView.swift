@@ -8,16 +8,47 @@
 import CatodoroShared
 import UIKit
 
+private enum AnimationMode: Equatable {
+    case running
+    case resting
+    case paused
+    case stopped
+}
+
 final class TimerView: BaseView {
+    private enum WheelMetrics {
+        /// Visible ring diameter ÷ PNG width (2 × 266.4 / 640)
+        static let visibleRatio: CGFloat = 0.8325
+        /// Space between the wheel's outer edge and the inner edge of the timer stroke
+        static let gap: CGFloat = -Spacing.space2
+    }
+
+    private enum CatMetrics {
+        /// Inner rim radius ÷ wheel image width (217.6 / 640)
+        static let wheelInnerRadiusRatio: CGFloat = 0.34
+        /// Cat width as a fraction of the wheel view's width — tune by eye
+        static let widthRatio: CGFloat = 0.38
+        /// Cat frame height ÷ width (e.g. 1.0 for square frames)
+        static let aspectRatio: CGFloat = 384.0 / 640.0
+        /// Transparent space under the paws in the cat PNG, as a fraction of cat height
+        static let footPaddingRatio: CGFloat = 80.0 / 384.0
+
+        /// Distance from wheel center to the cat view's bottom edge, as a fraction of wheel width
+        static var bottomOffsetRatio: CGFloat {
+            wheelInnerRadiusRatio + widthRatio * aspectRatio * footPaddingRatio
+        }
+    }
+
     var onPlayPauseButtonTap: (() -> Void)?
     var onSkipBreakTap: (() -> Void)?
     var onStopButtonTap: (() -> Void)?
     var onDismissButtonTap: (() -> Void)?
+
     private var isComplete = false
     private let accent: UIColor
     private let timerCircleView: TimerCircleView
-    private let companion = CatIllustrationView(pose: .focus)
-    private let artworkContainer = TimerArtworkView()
+    private let spinningWheelView = SpinningWheelView()
+    private let frameAnimationView = FrameAnimationView()
     private let ringContainer = UIView()
     private var previousTimerState: TimerPresentationState?
 
@@ -197,9 +228,13 @@ final class TimerView: BaseView {
     }
 
     private func constructRingContent() {
-        ringContainer.addAutolayoutSubviews([artworkContainer, timerCircleView, timerLabel, statusLabel])
-        artworkContainer.isUserInteractionEnabled = false
-        artworkContainer.addAutolayoutSubview(companion)
+        ringContainer.addAutolayoutSubviews([
+            spinningWheelView,
+            frameAnimationView,
+            timerCircleView,
+            timerLabel,
+            statusLabel
+        ])
     }
 
     private func constructControls() {
@@ -236,7 +271,8 @@ final class TimerView: BaseView {
         constructScrollViewConstraints()
         constructStackViewConstraints()
         constructRingContainerConstraints()
-        constructArtworkConstraints()
+        constructSpinningWheelConstraints()
+        constructCatConstraints()
         constructLabelsConstraints()
         constructButtonsConstraints()
     }
@@ -279,16 +315,34 @@ final class TimerView: BaseView {
         ])
     }
 
-    private func constructArtworkConstraints() {
+    private func constructSpinningWheelConstraints() {
+        let strokeInset = timerCircleView.innerEdgeInset
+        let m = 1 / WheelMetrics.visibleRatio
+
         NSLayoutConstraint.activate([
-            artworkContainer.leadingAnchor.constraint(equalTo: ringContainer.leadingAnchor),
-            artworkContainer.trailingAnchor.constraint(equalTo: ringContainer.trailingAnchor),
-            artworkContainer.topAnchor.constraint(equalTo: ringContainer.topAnchor),
-            artworkContainer.bottomAnchor.constraint(equalTo: ringContainer.bottomAnchor),
-            companion.centerXAnchor.constraint(equalTo: artworkContainer.centerXAnchor),
-            companion.bottomAnchor.constraint(equalTo: artworkContainer.bottomAnchor, constant: Spacing.space32),
-            companion.widthAnchor.constraint(equalTo: artworkContainer.widthAnchor, multiplier: 0.95),
-            companion.heightAnchor.constraint(equalTo: artworkContainer.heightAnchor, multiplier: 0.63)
+            spinningWheelView.centerXAnchor.constraint(equalTo: timerCircleView.centerXAnchor),
+            spinningWheelView.centerYAnchor.constraint(equalTo: timerCircleView.centerYAnchor),
+            // visibleWheel = circleWidth - 2 * strokeInset - 2 * gap
+            spinningWheelView.widthAnchor.constraint(
+                equalTo: timerCircleView.widthAnchor,
+                multiplier: m,
+                constant: -2 * (strokeInset + WheelMetrics.gap) * m
+            ),
+            spinningWheelView.heightAnchor.constraint(equalTo: spinningWheelView.widthAnchor)
+        ])
+    }
+
+    private func constructCatConstraints() {
+        let cat = frameAnimationView
+        let wheel = spinningWheelView
+        let footOffset = wheel.centerYAnchor
+            .anchorWithOffset(to: cat.bottomAnchor)
+            .constraint(equalTo: wheel.widthAnchor, multiplier: CatMetrics.bottomOffsetRatio)
+        NSLayoutConstraint.activate([
+            cat.centerXAnchor.constraint(equalTo: wheel.centerXAnchor),
+            footOffset,
+            cat.widthAnchor.constraint(equalTo: wheel.widthAnchor, multiplier: CatMetrics.widthRatio),
+            cat.heightAnchor.constraint(equalTo: cat.widthAnchor, multiplier: CatMetrics.aspectRatio)
         ])
     }
 
@@ -319,17 +373,13 @@ final class TimerView: BaseView {
 
     func configure(_ state: TimerPresentationState) {
         isComplete = state.status == .finished
-        configureCompanionPose(state)
         configureLabels(state)
         configureButtons(state: state)
         configureCircleView(state: state)
+        configureAnimationView(state: state)
         configurePawIndicators(state: state)
 
         previousTimerState = state
-    }
-
-    private func configureCompanionPose(_ state: TimerPresentationState) {
-        companion.pose = isComplete ? .playful : (state.isBreak ? .timerBreak : .focus)
     }
 
     private func configureLabels(_ state: TimerPresentationState) {
@@ -397,6 +447,68 @@ final class TimerView: BaseView {
     }
 }
 
+// MARK: - Animation
+
+extension TimerView {
+    private func animationMode(for state: TimerPresentationState) -> AnimationMode {
+        switch state.status {
+        case .playing: return state.isBreak ? .resting : .running
+        case .finished: return .stopped
+        default: return .paused
+        }
+    }
+
+    private func configureAnimationView(state: TimerPresentationState) {
+        let newMode = animationMode(for: state)
+        let oldMode = previousTimerState.map(animationMode(for:))
+        guard oldMode != newMode else { return }
+
+        applyAnimationMode(newMode)
+    }
+
+    private func frameAnimation(for mode: AnimationMode) -> FrameAnimation? {
+        switch mode {
+        case .running: return .catRun
+        case .resting: return .catRest
+        case .stopped: return .catDone
+        case .paused:  return nil          // keep whatever is loaded, just freeze it
+        }
+    }
+
+    private func applyAnimationMode(_ mode: AnimationMode) {
+        if let animation = frameAnimation(for: mode) {
+            frameAnimationView.configure(with: animation)
+        }
+
+        if UIAccessibility.isReduceMotionEnabled {
+            spinningWheelView.stopAnimation()
+            frameAnimationView.stopAnimation()
+            return
+        }
+
+        switch mode {
+        case .running:
+            spinningWheelView.startAnimation()
+            frameAnimationView.startAnimation()
+        case .resting:
+            spinningWheelView.pauseAnimation()
+            frameAnimationView.startAnimation()
+        case .paused:
+            spinningWheelView.pauseAnimation()
+            frameAnimationView.pauseAnimation()
+        case .stopped:
+            frameAnimationView.startAnimation()
+            spinningWheelView.stopAnimation()
+        }
+    }
+}
+
+extension FrameAnimation {
+    static let catRun = FrameAnimation(namePrefix: "cat-run-", frameCount: 8, fps: 8)
+    static let catRest = FrameAnimation(namePrefix: "resting-cat-", frameCount: 120, fps: 30)
+    static let catDone = FrameAnimation(namePrefix: "cat-done-", frameCount: 8, fps: 6)
+}
+
 #if DEBUG
 extension TimerView {
     var testHooks: TestHooks {
@@ -406,17 +518,14 @@ extension TimerView {
     struct TestHooks {
         let target: TimerView
 
-        var artworkMask: CAShapeLayer {
-            target.artworkContainer.artworkMask
+        var catAnimation: FrameAnimation? {
+            target.frameAnimationView.animation
         }
 
-        var companion: CatIllustrationView {
-            target.companion
+        var spinningWheelView: SpinningWheelView {
+            target.spinningWheelView
         }
 
-        var artworkContainer: UIView {
-            target.artworkContainer
-        }
 
         var timerNameLabel: UILabel {
             target.timerNameLabel

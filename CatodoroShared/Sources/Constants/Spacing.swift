@@ -15,6 +15,7 @@ public enum Spacing {
     public static let hairline: CGFloat = 0.5
 
     public static let space1: CGFloat = 1
+    public static let space2: CGFloat = 2
     public static let space4: CGFloat = 4
     public static let space5: CGFloat = 5
     public static let space8: CGFloat = 8

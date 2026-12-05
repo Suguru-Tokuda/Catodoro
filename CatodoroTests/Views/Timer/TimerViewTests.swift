@@ -37,6 +37,74 @@ final class TimerViewTests: XCTestCase {
         }
     }
 
+    func test_catAnimationFollowsEveryPhaseTransition() {
+        let view = TimerView(frame: .zero)
+        let hooks = view.testHooks
+
+        view.configure(state())
+        XCTAssertEqual(hooks.catAnimation, .catRun)
+        view.configure(state(status: .paused))
+        XCTAssertEqual(hooks.catAnimation, .catRun, "Pausing focus keeps the running cat")
+        view.configure(state())
+        view.configure(state(isBreak: true))
+        XCTAssertEqual(hooks.catAnimation, .catRest, "Focus → break switches while status stays .playing")
+        view.configure(state())
+        XCTAssertEqual(hooks.catAnimation, .catRun, "Break → focus switches back")
+        view.configure(state(status: .finished))
+        XCTAssertEqual(hooks.catAnimation, .catDone)
+    }
+
+    func test_wheelSpinsDuringFocusFreezesDuringBreakAndStopsWhenFinished() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "Animations are disabled with Reduce Motion")
+        let view = TimerView(frame: .zero)
+        let wheel = view.testHooks.spinningWheelView
+        let layer = wheel.testHooks.imageView.layer
+        let key = wheel.testHooks.animationKey
+
+        view.configure(state())
+        XCTAssertNotNil(layer.animation(forKey: key))
+        XCTAssertEqual(layer.speed, 1)
+
+        view.configure(state(isBreak: true))
+        XCTAssertNotNil(layer.animation(forKey: key))
+        XCTAssertEqual(layer.speed, 0)
+
+        view.configure(state())
+        XCTAssertEqual(layer.speed, 1)
+
+        view.configure(state(status: .paused))
+        XCTAssertEqual(layer.speed, 0)
+
+        view.configure(state(status: .finished))
+        XCTAssertNil(layer.animation(forKey: key))
+    }
+
+    func test_repeatedTicksInTheSamePhaseDoNotRestartAnimations() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "Animations are disabled with Reduce Motion")
+        let view = TimerView(frame: .zero)
+        let layer = view.testHooks.spinningWheelView.testHooks.imageView.layer
+
+        view.configure(state())
+        let beginTime = layer.beginTime
+        for _ in 0..<5 { view.configure(state()) }
+
+        XCTAssertEqual(layer.speed, 1)
+        XCTAssertEqual(layer.beginTime, beginTime)
+        XCTAssertEqual(view.testHooks.catAnimation, .catRun)
+    }
+
+    func test_ringAndAnimationsFitANarrowScreen() {
+        let view = TimerView(frame: CGRect(x: 0, y: 0, width: 320, height: 568))
+        view.configure(state())             // loads the 640 px cat frames
+        view.layoutIfNeeded()
+
+        let circle = view.testHooks.timerCircleView
+        let frame = circle.convert(circle.bounds, to: view)
+        XCTAssertGreaterThanOrEqual(frame.minX, -0.5)
+        XCTAssertLessThanOrEqual(frame.maxX, 320.5)
+        XCTAssertEqual(view.testHooks.primaryButton.bounds.width, 280, accuracy: 0.5)
+    }
+
     private func state(isBreak: Bool = false, status: TimerStatus = .playing) -> TimerPresentationState {
         .init(isBreak: isBreak, status: status, sessionIndex: 2, sessionCount: 4,
               remainingDuration: status == .finished ? 0 : 150, phaseDuration: 300)
@@ -50,14 +118,15 @@ final class TimerViewTests: XCTestCase {
         XCTAssertEqual(hooks.timerCircleView.testHooks.shapeLayer.strokeEnd, 0.5)
         XCTAssertEqual(hooks.primaryButton.configuration?.title, "Pause")
         XCTAssertEqual(hooks.secondaryButton.configuration?.title, "End session")
-        XCTAssertEqual(hooks.companion.pose, .focus)
+        XCTAssertEqual(hooks.catAnimation, .catRun)
 
         view.configure(state(isBreak: true))
-        XCTAssertEqual(hooks.companion.pose, .timerBreak)
+        XCTAssertEqual(hooks.catAnimation, .catRest)
         XCTAssertEqual(hooks.timerNameLabel.text, "CATNAP BREAK")
         view.configure(state(status: .paused))
         XCTAssertEqual(hooks.statusLabel.text, "Paused")
         XCTAssertEqual(hooks.primaryButton.configuration?.title, "Resume")
+        XCTAssertEqual(hooks.catAnimation, .catRest, "Pausing keeps the current animation frozen")
     }
 
     func test_completionOffersRepeatAndExitAndRoutesCorrectActions() {
@@ -73,7 +142,7 @@ final class TimerViewTests: XCTestCase {
         view.configure(state(status: .finished))
         XCTAssertEqual(view.testHooks.primaryButton.configuration?.title, "Focus again")
         XCTAssertEqual(view.testHooks.secondaryButton.configuration?.title, "Back to routine")
-        XCTAssertEqual(view.testHooks.companion.pose, .playful)
+        XCTAssertEqual(view.testHooks.catAnimation, .catDone)
         view.testHooks.primaryButton.sendActions(for: .touchUpInside)
         view.testHooks.secondaryButton.sendActions(for: .touchUpInside)
         XCTAssertEqual(primaryTaps, 1)
@@ -84,22 +153,28 @@ final class TimerViewTests: XCTestCase {
     func test_restartingAfterCompletionImmediatelyRestoresFocusArtwork() {
         let view = TimerView(frame: .zero)
         view.configure(state(status: .finished))
-        XCTAssertEqual(view.testHooks.companion.pose, .playful)
+        XCTAssertEqual(view.testHooks.catAnimation, .catDone)
         view.configure(state())
-        XCTAssertEqual(view.testHooks.companion.pose, .focus)
+        XCTAssertEqual(view.testHooks.catAnimation, .catRun)
         XCTAssertEqual(view.testHooks.primaryButton.configuration?.title, "Pause")
     }
 
-    func test_artworkClipsInsideResponsiveRing() {
+    func test_wheelSitsCenteredInsideResponsiveRing() {
         let view = TimerView(frame: CGRect(x: 0, y: 0, width: 320, height: 568))
         view.layoutIfNeeded()
         let hooks = view.testHooks
-        XCTAssertEqual(hooks.artworkContainer.frame, hooks.timerCircleView.frame)
-        XCTAssertLessThanOrEqual(hooks.timerCircleView.bounds.width, 280)
-        let path = hooks.artworkMask.path!
-        XCTAssertTrue(path.contains(CGPoint(x: hooks.artworkContainer.bounds.midX,
-                                           y: hooks.artworkContainer.bounds.midY)))
-        XCTAssertFalse(path.contains(.zero))
-        XCTAssertLessThan(path.boundingBox.maxY, hooks.artworkContainer.bounds.maxY)
+        let circle = hooks.timerCircleView
+        let wheel = hooks.spinningWheelView
+        XCTAssertLessThanOrEqual(circle.bounds.width, 280)
+        XCTAssertGreaterThan(wheel.bounds.width, 0)
+        XCTAssertEqual(wheel.bounds.width, wheel.bounds.height, accuracy: 0.5)
+        XCTAssertEqual(wheel.center.x, circle.center.x, accuracy: 0.5)
+        XCTAssertEqual(wheel.center.y, circle.center.y, accuracy: 0.5)
+
+        // The visible ring is 83.25% of the wheel image; it may tuck up to 2 pt under the stroke.
+        let visibleWheelRadius = wheel.bounds.width * 0.8325 / 2
+        let ringInnerRadius = circle.bounds.width / 2 - circle.innerEdgeInset
+        XCTAssertLessThanOrEqual(visibleWheelRadius, ringInnerRadius + 2.5)
+        XCTAssertGreaterThan(visibleWheelRadius, ringInnerRadius - 10)
     }
 }

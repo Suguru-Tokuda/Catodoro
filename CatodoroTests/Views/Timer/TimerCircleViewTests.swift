@@ -60,4 +60,15 @@ final class TimerCircleViewTests: XCTestCase {
         XCTAssertEqual(ring.testHooks.shapeLayer.strokeColor,
                        ColorOptions.neonBlue.color.resolvedColor(with: ring.traitCollection).cgColor)
     }
+
+    func test_innerEdgeInsetMatchesTheDrawnRing() throws {
+        let ring = TimerCircleView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        ring.layoutIfNeeded()
+        let layer = ring.testHooks.shapeLayer
+        let path = try XCTUnwrap(layer.path)
+
+        let strokeCenterRadius = path.boundingBoxOfPath.width / 2
+        let innerEdgeRadius = strokeCenterRadius - layer.lineWidth / 2
+        XCTAssertEqual(ring.bounds.width / 2 - innerEdgeRadius, ring.innerEdgeInset, accuracy: 0.5)
+    }
 }
